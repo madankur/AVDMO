@@ -1,0 +1,70 @@
+name: ARCAD Builder CI
+
+on:
+  push:
+    branches:
+      - 'featue/test_1'
+
+  workflow_dispatch:
+
+concurrency:
+  group: arcad-builder
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: [self-hosted, windows, arcad]
+
+    steps:
+      - name: Checkout Source
+        uses: actions/checkout@v4
+
+      - name: Check ARCAD Builder Connection
+        shell: powershell
+        run: |
+          $url = "http://localhost:5252/"
+          $response = Invoke-WebRequest -Uri $url -UseBasicParsing
+          Write-Host "Builder HTTP Status: $($response.StatusCode)"
+
+      - name: Get ARCAD Version
+        shell: powershell
+        env:
+          ARCAD_USER: ${{ secrets.ARCAD_USER }}
+          ARCAD_PASSWORD: ${{ secrets.ARCAD_PASSWORD }}
+        run: |
+          $branch = $env:GITHUB_REF_NAME
+          $encodedBranch = [uri]::EscapeDataString($branch)
+
+          $url = "http://localhost:5252/arcadversionorbranch/1/AVDMO?versionorbranch=$encodedBranch"
+
+          $pair = "$($env:ARCAD_USER):$($env:ARCAD_PASSWORD)"
+          $encoded = [Convert]::ToBase64String(
+              [Text.Encoding]::UTF8.GetBytes($pair)
+          )
+
+          $headers = @{
+              Authorization = "Basic $encoded"
+          }
+
+          $response = Invoke-RestMethod `
+              -Uri $url `
+              -Headers $headers `
+              -Method Get
+
+          $version = $response.version.number
+
+          if (-not $version) {
+              throw "No ARCAD version found for branch $branch"
+          }
+
+          Write-Host "ARCAD Version: $version"
+          "ARCAD_VERSION=$version" |
+              Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Display Build Information
+        shell: powershell
+        run: |
+          Write-Host "Application: AVDMO"
+          Write-Host "Build Model: BUILD_AVDMO"
+          Write-Host "ARCAD Version: $env:ARCAD_VERSION"
+          Write-Host "Builder Server: http://localhost:5252"
